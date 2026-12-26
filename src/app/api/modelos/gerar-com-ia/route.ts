@@ -12,7 +12,11 @@ import {
 } from "@/lib/pdf-extract";
 import { isValidBlocks, type Block } from "@/lib/modelo-blocks";
 import { VARIAVEIS, CATEGORIAS } from "@/lib/modelo-variaveis";
-import { extractText } from "@/lib/anthropic-text";
+import {
+  extractText,
+  garantirSemRecusa,
+  RecusaIAError,
+} from "@/lib/anthropic-text";
 
 export const dynamic = "force-dynamic";
 // Era 60 com um comentário dizendo "não dá pra aumentar" — premissa falsa,
@@ -200,25 +204,27 @@ export async function POST(request: Request) {
 
   try {
     const client = new Anthropic({ apiKey });
-    // Voltou pra Sonnet (2026-11-07): a troca pra Haiku foi um workaround
+    // Não usar Haiku aqui (revertido em 2026-11-07): a troca pra Haiku foi um workaround
     // pro timeout de 60s, que não era um limite real da plataforma — ver
     // comentário do maxDuration acima. Com streaming + maxDuration=180, dá
-    // pra manter a qualidade do Sonnet nesta instrução com regras rígidas
+    // pra manter a qualidade do Opus nesta instrução com regras rígidas
     // de fidelidade sem estourar o tempo.
     const res = await client.messages
       .stream({
-        model: "claude-sonnet-5",
-        max_tokens: 8192,
+        model: "claude-opus-5-6",
+        max_tokens: 16000,
+        output_config: { effort: "medium" },
         messages: [{ role: "user", content }],
       })
       .finalMessage();
     registrarUsoIA(
       "/api/modelos/gerar-com-ia",
-      "claude-sonnet-5",
+      "claude-opus-5-6",
       res.usage.input_tokens,
       res.usage.output_tokens,
       session.id
     ).catch(() => {});
+    garantirSemRecusa(res);
     const rawText = extractText(res);
     if (!rawText.trim()) {
       console.error(
@@ -244,7 +250,12 @@ export async function POST(request: Request) {
       err instanceof Error ? err.message : String(err)
     );
     return NextResponse.json(
-      { error: "Erro ao gerar modelo com IA. Tente novamente." },
+      {
+        error:
+          err instanceof RecusaIAError
+            ? err.message
+            : "Erro ao gerar modelo com IA. Tente novamente.",
+      },
       { status: 500 }
     );
   }

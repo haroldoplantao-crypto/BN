@@ -5,7 +5,11 @@ import { hasPermission } from "@/lib/permissoes";
 import { iaRateLimitExcedido } from "@/lib/rate-limit";
 import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 import { registrarUsoIA } from "@/lib/ia-uso-db";
-import { extractText } from "@/lib/anthropic-text";
+import {
+  extractText,
+  garantirSemRecusa,
+  RecusaIAError,
+} from "@/lib/anthropic-text";
 import {
   extractPdfContent,
   extractPdfAsImages,
@@ -177,13 +181,14 @@ export async function POST(request: Request) {
     if (isSupportedImage(fileType)) {
       const base64 = buffer.toString("base64");
       const res = await client.messages.create({
-        // Sonnet, não Haiku: confirmado em produção que Haiku falhava em
+        // Opus, não Haiku: confirmado em produção que Haiku falhava em
         // ler atestado médico real (várias páginas, parte manuscrita) —
-        // o mesmo documento, analisado depois pelo Dr. Lex (Sonnet),
+        // o mesmo documento, analisado depois pelo Dr. Lex (na época, Sonnet),
         // extraiu os dados certinho. Documento de identificação/endereço
         // continua simples o bastante pra não perder nada trocando.
-        model: "claude-sonnet-5",
-        max_tokens: 1536,
+        model: "claude-opus-5-6",
+        max_tokens: 4000,
+        output_config: { effort: "low" },
         messages: [
           {
             role: "user",
@@ -199,11 +204,12 @@ export async function POST(request: Request) {
       });
       registrarUsoIA(
         "/api/clientes/importacao-ia",
-        "claude-sonnet-5",
+        "claude-opus-5-6",
         res.usage.input_tokens,
         res.usage.output_tokens,
         session.id
       ).catch(() => {});
+      garantirSemRecusa(res);
       rawText = extractText(res);
       if (!rawText.trim()) {
         console.error(
@@ -226,17 +232,19 @@ export async function POST(request: Request) {
       }
 
       const res = await client.messages.create({
-        model: "claude-sonnet-5",
-        max_tokens: 1536,
+        model: "claude-opus-5-6",
+        max_tokens: 4000,
+        output_config: { effort: "low" },
         messages: [{ role: "user", content: pdfContent }],
       });
       registrarUsoIA(
         "/api/clientes/importacao-ia",
-        "claude-sonnet-5",
+        "claude-opus-5-6",
         res.usage.input_tokens,
         res.usage.output_tokens,
         session.id
       ).catch(() => {});
+      garantirSemRecusa(res);
       rawText = extractText(res);
       if (!rawText.trim()) {
         console.error(
@@ -260,17 +268,19 @@ export async function POST(request: Request) {
             EXTRACTION_PROMPT
           );
           const res2 = await client.messages.create({
-            model: "claude-sonnet-5",
-            max_tokens: 1536,
+            model: "claude-opus-5-6",
+            max_tokens: 4000,
+            output_config: { effort: "low" },
             messages: [{ role: "user", content: imgContent }],
           });
           registrarUsoIA(
             "/api/clientes/importacao-ia",
-            "claude-sonnet-5",
+            "claude-opus-5-6",
             res2.usage.input_tokens,
             res2.usage.output_tokens,
             session.id
           ).catch(() => {});
+          garantirSemRecusa(res2);
           const rawText2 = extractText(res2);
           if (!rawText2.trim()) {
             console.error(
@@ -313,7 +323,12 @@ export async function POST(request: Request) {
       err instanceof Error ? err.message : String(err)
     );
     return NextResponse.json(
-      { error: "Erro ao processar documento. Tente novamente." },
+      {
+        error:
+          err instanceof RecusaIAError
+            ? err.message
+            : "Erro ao processar documento. Tente novamente.",
+      },
       { status: 500 }
     );
   }

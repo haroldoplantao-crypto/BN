@@ -9,7 +9,7 @@ import { isUrlPermitida, isBlobPrivado } from "@/lib/blob-url";
 import sql from "@/lib/db";
 
 export const dynamic = "force-dynamic";
-// 60s não bastava: claude-sonnet-5 usa thinking automaticamente (sem
+// 60s não bastava: claude-opus-5-6 usa thinking automaticamente (sem
 // precisar do parâmetro `thinking`) e, com max_tokens mais alto pra dar
 // espaço de sobra pro raciocínio + a minuta de petição inteira, a geração
 // real pode passar de 1 minuto. /api/cron/orquestrador e /api/cron/

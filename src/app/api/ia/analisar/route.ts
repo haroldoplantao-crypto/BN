@@ -12,6 +12,7 @@ import { getSession } from "@/lib/session";
 import { hasPermission } from "@/lib/permissoes";
 import { podeAcessarEntidade } from "@/lib/acesso";
 import { analisarDocumentoExtendido } from "@/lib/ai-juridico";
+import { RecusaIAError } from "@/lib/anthropic-text";
 import { iaRateLimitExcedido } from "@/lib/rate-limit";
 import { getClientFull } from "@/lib/clients-db";
 import { getProcessoById } from "@/lib/processos-db";
@@ -28,7 +29,7 @@ import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 import { isBlobPrivado } from "@/lib/blob-url";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 const ALLOWED_TYPES = new Set([
   "application/pdf",
@@ -344,7 +345,8 @@ export async function POST(req: Request) {
     );
     const raw = err instanceof Error ? err.message : String(err);
     let msg = "Erro ao analisar o documento.";
-    if (
+    if (err instanceof RecusaIAError) msg = err.message;
+    else if (
       raw.includes("credit balance is too low") ||
       raw.includes("insufficient_quota")
     )

@@ -1,6 +1,7 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
+import { RecusaIAError } from "@/lib/anthropic-text";
 import { getSession } from "@/lib/session";
 import { hasPermission } from "@/lib/permissoes";
 import { podeAcessarEntidade } from "@/lib/acesso";
@@ -10,7 +11,7 @@ import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 import { registrarUsoIA } from "@/lib/ia-uso-db";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -129,8 +130,9 @@ export async function POST(req: NextRequest) {
           try {
             const claudeStream = client.messages.stream(
               {
-                model: "claude-sonnet-5",
-                max_tokens: 4096,
+                model: "claude-opus-5-6",
+                max_tokens: 8000,
+                output_config: { effort: "medium" },
                 system: [
                   {
                     type: "text",
@@ -157,7 +159,7 @@ export async function POST(req: NextRequest) {
             stopReason = finalMsg.stop_reason;
             registrarUsoIA(
               "/api/cerebro/analisar",
-              "claude-sonnet-5",
+              "claude-opus-5-6",
               finalMsg.usage.input_tokens,
               finalMsg.usage.output_tokens,
               session.id
@@ -167,6 +169,10 @@ export async function POST(req: NextRequest) {
             stopReason = null;
             continue;
           }
+
+          // Recusa não se resolve repetindo, e o texto parcial não pode ser
+          // salvo como análise.
+          if (stopReason === "refusal") throw new RecusaIAError();
 
           const completa = stopReason === "end_turn" && RISCO_RE.test(fullText);
           if (completa || tentativa === MAX_TENTATIVAS) break;
@@ -195,7 +201,8 @@ export async function POST(req: NextRequest) {
         const raw = err instanceof Error ? err.message : String(err);
         console.error("[cerebro/analisar]", raw);
         let msg = "Erro ao gerar análise. Tente novamente.";
-        if (
+        if (err instanceof RecusaIAError) msg = err.message;
+        else if (
           raw.includes("credit balance is too low") ||
           raw.includes("insufficient_quota")
         )

@@ -17,3 +17,25 @@ export function extractText(res: Anthropic.Message): string {
   );
   return bloco?.text ?? "";
 }
+
+/**
+ * A IA recusou o pedido (stop_reason "refusal" — HTTP 200, não é erro da
+ * API). A mensagem é segura pra mostrar ao usuário.
+ */
+export class RecusaIAError extends Error {
+  constructor() {
+    super(
+      "A IA não retornou uma análise: o pedido foi bloqueado pelo filtro de segurança do provedor. Revise o conteúdo enviado e tente novamente."
+    );
+    this.name = "RecusaIAError";
+  }
+}
+
+/**
+ * Chamar antes de ler o texto de uma resposta do Opus 5.6. Numa recusa o
+ * conteúdo vem vazio ou cortado no meio — sem esta checagem, um pedaço de
+ * petição/análise seria tratado como resposta completa.
+ */
+export function garantirSemRecusa(res: Anthropic.Message): void {
+  if (res.stop_reason === "refusal") throw new RecusaIAError();
+}

@@ -13,7 +13,7 @@ import { isUrlPermitida, isBlobPrivado } from "@/lib/blob-url";
 
 export const dynamic = "force-dynamic";
 // Generoso de propósito (mesmo motivo de /api/ia/impugnacao-laudo e
-// /api/ia/quesitos): claude-sonnet-5 usa thinking automaticamente, e ler +
+// /api/ia/quesitos): claude-opus-5-6 usa thinking automaticamente, e ler +
 // classificar um PDF pode passar de 1 minuto. Esse upload é uma ação
 // deliberada do usuário esperando o resultado aparecer na tela — não é um
 // upload qualquer do sistema (aquele continua sem IA automática, decisão

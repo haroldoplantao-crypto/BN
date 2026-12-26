@@ -8,6 +8,7 @@ import { getSession } from "@/lib/session";
 import { hasPermission } from "@/lib/permissoes";
 import { podeAcessarEntidade } from "@/lib/acesso";
 import { estrategiaProcessual, SKILLS, type SkillId } from "@/lib/ai-juridico";
+import { RecusaIAError } from "@/lib/anthropic-text";
 import { iaRateLimitExcedido } from "@/lib/rate-limit";
 import { getClientFull } from "@/lib/clients-db";
 import { getProcessoById } from "@/lib/processos-db";
@@ -16,7 +17,7 @@ import { obterContextoCerebro } from "@/lib/cerebroJuridico";
 import { aplicarCamposClienteSeVazios } from "@/lib/cliente-documento-auto";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -87,15 +88,21 @@ export async function POST(req: Request) {
       ).catch(() => "")
     : "";
 
-  const resultado = await estrategiaProcessual({
-    skill: skill as SkillId,
-    contexto: {
-      escritorio,
-      cliente: cliente ?? undefined,
-      processo: processo ?? undefined,
-      instrucaoExtra: cerebroCtx || undefined,
-    },
-  });
+  let resultado: Awaited<ReturnType<typeof estrategiaProcessual>>;
+  try {
+    resultado = await estrategiaProcessual({
+      skill: skill as SkillId,
+      contexto: {
+        escritorio,
+        cliente: cliente ?? undefined,
+        processo: processo ?? undefined,
+        instrucaoExtra: cerebroCtx || undefined,
+      },
+    });
+  } catch (err) {
+    if (!(err instanceof RecusaIAError)) throw err;
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
 
   // O diagnóstico frequentemente cita o CID no texto (ex: "CID F84.0 —
   // Autismo Infantil") mas nunca gravava isso no cadastro do cliente,

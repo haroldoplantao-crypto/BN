@@ -8,6 +8,7 @@ import { getSession } from "@/lib/session";
 import { hasPermission } from "@/lib/permissoes";
 import { podeAcessarEntidade } from "@/lib/acesso";
 import { revisarPeticao, SKILLS, type SkillId } from "@/lib/ai-juridico";
+import { RecusaIAError } from "@/lib/anthropic-text";
 import { iaRateLimitExcedido } from "@/lib/rate-limit";
 import { getClientFull } from "@/lib/clients-db";
 import { getProcessoById } from "@/lib/processos-db";
@@ -15,7 +16,7 @@ import { getEscritorioConfig } from "@/lib/escritorio-db";
 import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -113,6 +114,11 @@ export async function POST(req: Request) {
       "[/api/ia/revisar]",
       err instanceof Error ? err.message : String(err)
     );
-    return NextResponse.json({ error: "Erro ao revisar." }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: err instanceof RecusaIAError ? err.message : "Erro ao revisar.",
+      },
+      { status: 500 }
+    );
   }
 }

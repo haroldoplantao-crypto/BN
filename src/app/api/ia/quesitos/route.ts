@@ -9,7 +9,7 @@ import { isUrlPermitida, isBlobPrivado } from "@/lib/blob-url";
 import sql from "@/lib/db";
 
 export const dynamic = "force-dynamic";
-// Mesmo motivo do ajuste em /api/ia/impugnacao-laudo: claude-sonnet-5 usa
+// Mesmo motivo do ajuste em /api/ia/impugnacao-laudo: claude-opus-5-6 usa
 // thinking automaticamente e, com max_tokens maior pra sobrar espaço de
 // verdade pro JSON depois do raciocínio, a geração pode passar de 1
 // minuto. /api/cron/orquestrador e /api/cron/publicacoes já provam que o

@@ -1,6 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { extractText } from "./anthropic-text";
+import { extractText, garantirSemRecusa } from "./anthropic-text";
 
 function getClient(): Anthropic {
   return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -73,8 +73,9 @@ export async function gerarQuesitosMedicos(
   // resultado salvo ficar vazio sem erro nenhum pro usuário.
   const stream = client.messages.stream(
     {
-      model: "claude-sonnet-5",
-      max_tokens: 10000,
+      model: "claude-opus-5-6",
+      max_tokens: 16000,
+      output_config: { effort: "medium" },
       system:
         "Você é o Dr. Lex, especialista em Direito Previdenciário brasileiro, com foco em perícias médicas do INSS. Sua tarefa é analisar os documentos anexados (petição inicial, laudo/parecer administrativo do INSS, exames médicos) e gerar quesitos médicos complementares estratégicos para a perícia judicial — específicos ao caso concreto, não genéricos, explorando fragilidades do laudo administrativo e reforçando achados favoráveis ao segurado presentes nos exames.",
       messages: [
@@ -112,6 +113,7 @@ Retorne APENAS um JSON com a estrutura EXATA abaixo (nenhum texto fora do JSON, 
   // tudo vazio (0 quesitos, briefing vazio) sem nenhum erro visível pro
   // usuário. Melhor falhar alto, com o stop_reason no log, do que devolver
   // um resultado que parece ok mas não serve pra nada.
+  garantirSemRecusa(res);
   const fullText = extractText(res);
   if (!fullText.trim()) {
     console.error("[gerarQuesitosMedicos] resposta sem texto", {

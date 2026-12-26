@@ -3,13 +3,13 @@ import { getSession } from "@/lib/session";
 import { hasPermission } from "@/lib/permissoes";
 import { iaRateLimitExcedido } from "@/lib/rate-limit";
 import Anthropic from "@anthropic-ai/sdk";
-import { extractText } from "@/lib/anthropic-text";
+import { extractText, garantirSemRecusa } from "@/lib/anthropic-text";
 import { extractPdfContent, type ContentPart } from "@/lib/pdf-extract";
 import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 import { registrarUsoIA } from "@/lib/ia-uso-db";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 const ALLOWED_TYPES = new Set([
   "application/pdf",
@@ -226,22 +226,24 @@ Retorne APENAS um JSON válido com esta estrutura (sem markdown, sem explicaçõ
       }
 
       const response = await client.messages.create({
-        // Sonnet, não Haiku — mesmo achado de clientes/importacao-ia/route.ts:
+        // Opus, não Haiku — mesmo achado de clientes/importacao-ia/route.ts:
         // Haiku falha em ler documento real (letterhead, QR code, assinatura
         // digitalizada) com confiabilidade, mesmo o texto sendo claro.
-        model: "claude-sonnet-5",
-        max_tokens: 1024,
+        model: "claude-opus-5-6",
+        max_tokens: 4000,
+        output_config: { effort: "low" },
         messages: [{ role: "user", content }],
       });
 
       registrarUsoIA(
         "/api/ia/processar-inss",
-        "claude-sonnet-5",
+        "claude-opus-5-6",
         response.usage.input_tokens,
         response.usage.output_tokens,
         session.id
       ).catch(() => {});
 
+      garantirSemRecusa(response);
       const text = extractText(response).trim();
       const jsonStr = text
         .replace(/^```json\s*/i, "")

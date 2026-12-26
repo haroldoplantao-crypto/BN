@@ -10,7 +10,7 @@ import type { ProcessoFull } from "./processos-db";
 import type { EscritorioConfig } from "./escritorio-db";
 import type { SkillId } from "./ai-juridico-skills";
 import { SKILLS } from "./ai-juridico-skills";
-import { extractText } from "./anthropic-text";
+import { extractText, garantirSemRecusa } from "./anthropic-text";
 import { registrarUsoIA } from "./ia-uso-db";
 
 export type { SkillId, Skill, EstrategiaResult } from "./ai-juridico-skills";
@@ -133,8 +133,9 @@ export async function gerarPeticaoStream(
 
   const stream = client.messages.stream(
     {
-      model: "claude-sonnet-5",
-      max_tokens: 3000,
+      model: "claude-opus-5-6",
+      max_tokens: 8000,
+      output_config: { effort: "medium" },
       system: [
         {
           type: "text",
@@ -207,9 +208,16 @@ QUALIDADE TÉCNICA:
             )
           );
         }
+        if (finalMsg.stop_reason === "refusal") {
+          controller.enqueue(
+            encoder.encode(
+              "\n\n⚠️ [AVISO DO SISTEMA: a geração foi interrompida pelo filtro de segurança do provedor de IA — o texto acima, se houver, está INCOMPLETO. Não protocole.]"
+            )
+          );
+        }
         registrarUsoIA(
           "/api/ia/peticao",
-          "claude-sonnet-5",
+          "claude-opus-5-6",
           finalMsg.usage.input_tokens,
           finalMsg.usage.output_tokens,
           params.usuarioId ?? null
@@ -292,10 +300,11 @@ export async function analisarDocumento(
   // proxy/gateway no meio do caminho.
   const stream = client.messages.stream(
     {
-      // Sonnet: pede fundamento legal, riscos jurídicos e cláusulas
+      // Opus: pede fundamento legal, riscos jurídicos e cláusulas
       // abusivas — raciocínio jurídico de verdade, não extração de dado.
-      model: "claude-sonnet-5",
-      max_tokens: 1200,
+      model: "claude-opus-5-6",
+      max_tokens: 4000,
+      output_config: { effort: "medium" },
       system: `Você é o Dr. Lex, especialista jurídico brasileiro. Analise documentos com precisão técnica, usando terminologia jurídica brasileira, referenciando legislação nacional e identificando aspectos práticos relevantes para o advogado.`,
       messages: [
         {
@@ -321,6 +330,7 @@ Responda em português, com formatação markdown clara.`,
   );
   const res = await stream.finalMessage();
 
+  garantirSemRecusa(res);
   return extractText(res) || "Não foi possível analisar o documento.";
 }
 
@@ -449,21 +459,22 @@ Exemplos de preenchimento:
   const res = await (async () => {
     const stream = client.messages.stream(
       {
-        // Sonnet: mesmo motivo de analisarDocumento — raciocínio jurídico
+        // Opus: mesmo motivo de analisarDocumento — raciocínio jurídico
         // real (fundamento legal, riscos), não só extração dos dados
         // previdenciários que vêm junto no mesmo prompt.
-        model: "claude-sonnet-5",
+        model: "claude-opus-5-6",
         // 1800 era baixo demais quando extrairDados=true: o bloco JSON de
         // dados previdenciários vem DEPOIS de toda a análise textual (5
         // seções longas) no mesmo prompt — a resposta cortava antes de
         // chegar nele. 3000 ainda não bastava pra caso com vários
         // documentos (confirmado em produção: cortou aos 6794 caracteres,
         // no meio de uma frase). Repetir a chamada inteira quando corta
-        // (tentado antes) estourava os 60s de limite da rota (plano atual
-        // não permite aumentar) — por isso, se mesmo assim cortar, o
+        // (tentado antes) estourava os 60s que a rota tinha na época (hoje
+        // são 180s) — por isso, se mesmo assim cortar, o
         // fallback abaixo faz uma chamada SEPARADA e enxuta só pra extrair
         // os dados, em vez de repetir a análise inteira.
-        max_tokens: 4096,
+        max_tokens: 8000,
+        output_config: { effort: "medium" },
         system: `Você é o Dr. Lex, especialista jurídico brasileiro. Analise documentos com precisão técnica, usando terminologia jurídica brasileira, referenciando legislação nacional e identificando aspectos práticos relevantes para o advogado.`,
         messages: [
           {
@@ -491,11 +502,12 @@ Responda em português, com formatação markdown clara.${extrairInstrucao}`,
   })();
   registrarUsoIA(
     "/api/ia/analisar",
-    "claude-sonnet-5",
+    "claude-opus-5-6",
     res.usage.input_tokens,
     res.usage.output_tokens,
     params.usuarioId ?? null
   ).catch(() => {});
+  garantirSemRecusa(res);
   const fullText = extractText(res) || "Não foi possível analisar o documento.";
 
   // Extrai o bloco JSON de dados previdenciários
@@ -678,12 +690,13 @@ export async function revisarPeticao(
   const ctxTexto = buildContextoTexto(params.contexto);
 
   const res = await client.messages.create({
-    // Sonnet: revisão crítica de mérito (fragilidade jurídica, jurisprudência
+    // Opus: revisão crítica de mérito (fragilidade jurídica, jurisprudência
     // ausente, nota 0-10) — a etapa seguinte (corrigirPeticao, que só aplica
-    // o que foi apontado aqui) já era Sonnet; deixar o apontamento em Haiku
-    // e a aplicação em Sonnet estava ao contrário do que faz sentido.
-    model: "claude-sonnet-5",
-    max_tokens: 1500,
+    // o que foi apontado aqui) já usava o modelo maior; deixar o apontamento em Haiku
+    // e a aplicação no modelo maior estava ao contrário do que faz sentido.
+    model: "claude-opus-5-6",
+    max_tokens: 8000,
+    output_config: { effort: "medium" },
     system: skill.systemPrompt,
     messages: [
       {
@@ -710,12 +723,13 @@ Seja objetivo e cirúrgico — o advogado precisa saber exatamente o que melhora
 
   registrarUsoIA(
     "/api/ia/revisar",
-    "claude-sonnet-5",
+    "claude-opus-5-6",
     res.usage.input_tokens,
     res.usage.output_tokens,
     params.usuarioId ?? null
   ).catch(() => {});
 
+  garantirSemRecusa(res);
   const texto = extractText(res) || "Não foi possível revisar a petição.";
   // stop_reason === "max_tokens" significa que o modelo foi cortado no meio
   // da resposta — sem isso, uma revisão incompleta era exibida como se
@@ -744,8 +758,9 @@ export async function corrigirPeticao(
   const ctxTexto = params.contexto ? buildContextoTexto(params.contexto) : "";
 
   const res = await client.messages.create({
-    model: "claude-sonnet-5",
-    max_tokens: 3000,
+    model: "claude-opus-5-6",
+    max_tokens: 8000,
+    output_config: { effort: "medium" },
     system: SKILLS[params.skill].systemPrompt,
     messages: [
       {
@@ -775,12 +790,13 @@ Responda APENAS com a petição corrigida completa, sem comentários ou explica�
 
   registrarUsoIA(
     "/api/ia/corrigir",
-    "claude-sonnet-5",
+    "claude-opus-5-6",
     res.usage.input_tokens,
     res.usage.output_tokens,
     params.usuarioId ?? null
   ).catch(() => {});
 
+  garantirSemRecusa(res);
   const texto = extractText(res) || params.textoPeticao;
   // Mesmo risco de truncamento silencioso do revisarPeticao, mas aqui é
   // mais grave: o texto cortado É a petição que pode ir pro protocolo.
@@ -836,16 +852,18 @@ Base a análise em TODOS os dados disponíveis acima. Seja realista e específic
     // silêncio até a resposta completa, mais sujeito a timeout de proxy no
     // meio do caminho.
     const stream = client.messages.stream({
-      model: "claude-sonnet-5",
+      model: "claude-opus-5-6",
       // 1500 era baixo demais pro JSON completo pedido (resumo + pontos
       // fortes/frágeis + estratégia + jurisprudência) — a resposta cortava
       // no meio, JSON.parse falhava e o front mostrava o texto cru do JSON
       // como se fosse o resumo, com os arrays vazios.
-      max_tokens: 3000,
+      max_tokens: 8000,
+      output_config: { effort: "medium" },
       system: skill.systemPrompt,
       messages: [{ role: "user", content: promptUser }],
     });
     const res = await stream.finalMessage();
+    garantirSemRecusa(res);
     const raw = extractText(res) || "{}";
 
     try {

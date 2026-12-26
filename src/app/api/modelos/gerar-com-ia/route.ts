@@ -13,6 +13,7 @@ import {
 import { isValidBlocks, type Block } from "@/lib/modelo-blocks";
 import { VARIAVEIS, CATEGORIAS } from "@/lib/modelo-variaveis";
 import { extractText } from "@/lib/anthropic-text";
+import { garantirSemRecusa, streamOpus } from "@/lib/ia-opus";
 
 export const dynamic = "force-dynamic";
 // Era 60 com um comentário dizendo "não dá pra aumentar" — premissa falsa,
@@ -200,25 +201,23 @@ export async function POST(request: Request) {
 
   try {
     const client = new Anthropic({ apiKey });
-    // Voltou pra Sonnet (2026-11-07): a troca pra Haiku foi um workaround
+    // Opus, não Haiku: a troca pra Haiku foi um workaround
     // pro timeout de 60s, que não era um limite real da plataforma — ver
     // comentário do maxDuration acima. Com streaming + maxDuration=180, dá
-    // pra manter a qualidade do Sonnet nesta instrução com regras rígidas
+    // pra usar o modelo mais forte nesta instrução com regras rígidas
     // de fidelidade sem estourar o tempo.
-    const res = await client.messages
-      .stream({
-        model: "claude-sonnet-5",
-        max_tokens: 8192,
-        messages: [{ role: "user", content }],
-      })
-      .finalMessage();
+    const res = await streamOpus(client, {
+      max_tokens: 16000,
+      messages: [{ role: "user", content }],
+    }).finalMessage();
     registrarUsoIA(
       "/api/modelos/gerar-com-ia",
-      "claude-sonnet-5",
+      res.model,
       res.usage.input_tokens,
       res.usage.output_tokens,
       session.id
     ).catch(() => {});
+    garantirSemRecusa(res);
     const rawText = extractText(res);
     if (!rawText.trim()) {
       console.error(

@@ -7,10 +7,11 @@ import { podeAcessarEntidade } from "@/lib/acesso";
 import { prepararAnalise, salvarAnalise } from "@/lib/cerebroJuridico";
 import { iaRateLimitExcedido } from "@/lib/rate-limit";
 import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
+import { garantirSemRecusa, streamOpus } from "@/lib/ia-opus";
 import { registrarUsoIA } from "@/lib/ia-uso-db";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -117,7 +118,7 @@ export async function POST(req: NextRequest) {
         const MAX_TENTATIVAS = 2;
         const RISCO_RE = /RISCO GERAL[:\s*]+(\w+)/i;
         let fullText = "";
-        let stopReason: string | null = null;
+        let stopReason: Anthropic.StopReason | null = null;
         let tentativa = 0;
 
         for (tentativa = 1; tentativa <= MAX_TENTATIVAS; tentativa++) {
@@ -127,21 +128,17 @@ export async function POST(req: NextRequest) {
           }
 
           try {
-            const claudeStream = client.messages.stream(
-              {
-                model: "claude-sonnet-5",
-                max_tokens: 4096,
-                system: [
-                  {
-                    type: "text",
-                    text: prepared.systemPrompt,
-                    cache_control: { type: "ephemeral" },
-                  },
-                ],
-                messages: [{ role: "user", content: prepared.userContent }],
-              },
-              { headers: { "anthropic-beta": "prompt-caching-2024-07-31" } }
-            );
+            const claudeStream = streamOpus(client, {
+              max_tokens: 16000,
+              system: [
+                {
+                  type: "text",
+                  text: prepared.systemPrompt,
+                  cache_control: { type: "ephemeral" },
+                },
+              ],
+              messages: [{ role: "user", content: prepared.userContent }],
+            });
 
             for await (const event of claudeStream) {
               if (
@@ -157,7 +154,7 @@ export async function POST(req: NextRequest) {
             stopReason = finalMsg.stop_reason;
             registrarUsoIA(
               "/api/cerebro/analisar",
-              "claude-sonnet-5",
+              finalMsg.model,
               finalMsg.usage.input_tokens,
               finalMsg.usage.output_tokens,
               session.id
@@ -167,6 +164,9 @@ export async function POST(req: NextRequest) {
             stopReason = null;
             continue;
           }
+
+          // Fora do try: repetir um pedido recusado só recusaria de novo.
+          garantirSemRecusa({ stop_reason: stopReason });
 
           const completa = stopReason === "end_turn" && RISCO_RE.test(fullText);
           if (completa || tentativa === MAX_TENTATIVAS) break;

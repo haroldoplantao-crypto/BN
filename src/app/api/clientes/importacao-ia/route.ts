@@ -6,6 +6,7 @@ import { iaRateLimitExcedido } from "@/lib/rate-limit";
 import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 import { registrarUsoIA } from "@/lib/ia-uso-db";
 import { extractText } from "@/lib/anthropic-text";
+import { garantirSemRecusa, streamOpus } from "@/lib/ia-opus";
 import {
   extractPdfContent,
   extractPdfAsImages,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/pdf-extract";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 180;
 
 const EXTRACTION_PROMPT = `Extraia todos os dados deste documento brasileiro e retorne SOMENTE o JSON abaixo. Pode ser um documento de identificação, um comprovante de residência (conta de água/luz/telefone, contrato de aluguel), um documento médico/previdenciário (carta de concessão/indeferimento do INSS, extrato do CNIS, laudo médico, atestado) ou outro documento que traga nome/CPF/data de nascimento (ex: carteira de trabalho). Preencha só os campos que existirem nesse tipo de documento — campos ausentes, ilegíveis ou que não se aplicam ao documento devem ter valor null. Se o texto vier desorganizado (rótulo e valor fora de ordem, comum em PDF de formulário em colunas), use o contexto pra mapear corretamente. Responda SEMPRE só com o JSON, mesmo que vários campos fiquem null — nunca com texto explicativo antes ou depois.
 
@@ -176,14 +178,13 @@ export async function POST(request: Request) {
 
     if (isSupportedImage(fileType)) {
       const base64 = buffer.toString("base64");
-      const res = await client.messages.create({
-        // Sonnet, não Haiku: confirmado em produção que Haiku falhava em
+      const res = await streamOpus(client, {
+        // Opus, não Haiku: confirmado em produção que Haiku falhava em
         // ler atestado médico real (várias páginas, parte manuscrita) —
-        // o mesmo documento, analisado depois pelo Dr. Lex (Sonnet),
+        // o mesmo documento, analisado depois pelo Dr. Lex,
         // extraiu os dados certinho. Documento de identificação/endereço
         // continua simples o bastante pra não perder nada trocando.
-        model: "claude-sonnet-5",
-        max_tokens: 1536,
+        max_tokens: 8000,
         messages: [
           {
             role: "user",
@@ -196,14 +197,15 @@ export async function POST(request: Request) {
             ],
           },
         ],
-      });
+      }).finalMessage();
       registrarUsoIA(
         "/api/clientes/importacao-ia",
-        "claude-sonnet-5",
+        res.model,
         res.usage.input_tokens,
         res.usage.output_tokens,
         session.id
       ).catch(() => {});
+      garantirSemRecusa(res);
       rawText = extractText(res);
       if (!rawText.trim()) {
         console.error(
@@ -225,18 +227,18 @@ export async function POST(request: Request) {
         );
       }
 
-      const res = await client.messages.create({
-        model: "claude-sonnet-5",
-        max_tokens: 1536,
+      const res = await streamOpus(client, {
+        max_tokens: 8000,
         messages: [{ role: "user", content: pdfContent }],
-      });
+      }).finalMessage();
       registrarUsoIA(
         "/api/clientes/importacao-ia",
-        "claude-sonnet-5",
+        res.model,
         res.usage.input_tokens,
         res.usage.output_tokens,
         session.id
       ).catch(() => {});
+      garantirSemRecusa(res);
       rawText = extractText(res);
       if (!rawText.trim()) {
         console.error(
@@ -259,18 +261,18 @@ export async function POST(request: Request) {
             buffer,
             EXTRACTION_PROMPT
           );
-          const res2 = await client.messages.create({
-            model: "claude-sonnet-5",
-            max_tokens: 1536,
+          const res2 = await streamOpus(client, {
+            max_tokens: 8000,
             messages: [{ role: "user", content: imgContent }],
-          });
+          }).finalMessage();
           registrarUsoIA(
             "/api/clientes/importacao-ia",
-            "claude-sonnet-5",
+            res2.model,
             res2.usage.input_tokens,
             res2.usage.output_tokens,
             session.id
           ).catch(() => {});
+          garantirSemRecusa(res2);
           const rawText2 = extractText(res2);
           if (!rawText2.trim()) {
             console.error(

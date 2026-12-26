@@ -9,6 +9,7 @@ import {
 } from "./cliente-documento-auto";
 import { adicionarCidsCliente } from "./clients-db";
 import { extractText } from "./anthropic-text";
+import { garantirSemRecusa, streamOpus } from "./ia-opus";
 import { calcularProbabilidadeComFlag } from "./cerebro-probabilidade";
 import { registrarFatosEmLote } from "./fact-ledger-db";
 import { avaliarPontosAtencao } from "./pontos-atencao-db";
@@ -2700,18 +2701,16 @@ Se houver prazo, quando vence e qual a base legal do prazo.
 ## BASE LEGAL
 Dispositivo que fundamenta a providência.`;
 
-  // Sonnet, não Haiku: isto interpreta o impacto do andamento no caso e
+  // Opus, não Haiku: isto interpreta o impacto do andamento no caso e
   // manda a "próxima ação obrigatória" (com base legal) direto pro
   // advogado — é raciocínio jurídico, não extração de dado, mesma
-  // categoria do Diagnóstico Estratégico (que já usa Sonnet).
-  const resp = await getClaudeClient()
-    .messages.stream({
-      model: "claude-sonnet-5",
-      max_tokens: 4000,
-      messages: [{ role: "user", content: prompt }],
-    })
-    .finalMessage();
+  // categoria do Diagnóstico Estratégico (que usa o mesmo modelo).
+  const resp = await streamOpus(getClaudeClient(), {
+    max_tokens: 8000,
+    messages: [{ role: "user", content: prompt }],
+  }).finalMessage();
 
+  garantirSemRecusa(resp);
   const texto = extractText(resp);
   if (!texto.trim()) {
     throw new Error(
@@ -2856,16 +2855,14 @@ Responda SOMENTE o JSON abaixo (sem markdown, sem texto fora do JSON):
   "perfil_caso": "descrição do perfil de caso ideal para este tipo de ação"
 }`;
 
-  // Sonnet: isto vira tese/argumento reaproveitado em casos futuros
+  // Opus: isto vira tese/argumento reaproveitado em casos futuros
   // (cerebro_teses) — erro de leitura aqui se propaga pra outras análises.
-  const resp = await getClaudeClient()
-    .messages.stream({
-      model: "claude-sonnet-5",
-      max_tokens: 4000,
-      messages: [{ role: "user", content: prompt }],
-    })
-    .finalMessage();
+  const resp = await streamOpus(getClaudeClient(), {
+    max_tokens: 8000,
+    messages: [{ role: "user", content: prompt }],
+  }).finalMessage();
 
+  garantirSemRecusa(resp);
   const textoExtraido = extractText(resp);
   if (!textoExtraido.trim()) {
     console.error(

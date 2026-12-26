@@ -28,7 +28,7 @@ import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 import { isBlobPrivado } from "@/lib/blob-url";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 const ALLOWED_TYPES = new Set([
   "application/pdf",

@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { extractText } from "./anthropic-text";
+import { garantirSemRecusa, streamOpus } from "./ia-opus";
 
 function getClient(): Anthropic {
   return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -57,7 +58,6 @@ export async function gerarQuesitosMedicos(
     }
     throw new Error(`Tipo de arquivo não suportado: ${d.mimeType}`);
   });
-  const temPdf = documentos.some((d) => d.mimeType === "application/pdf");
   const nomesLista = documentos.map((d) => d.nome).join(", ");
 
   // Streaming (não .create direto) pelo mesmo motivo documentado em
@@ -71,20 +71,18 @@ export async function gerarQuesitosMedicos(
   // raciocínio sozinho consome o limite inteiro (stop_reason: max_tokens,
   // blockTypes: ["thinking"], 0 de texto), fazendo o JSON vir "{}" e o
   // resultado salvo ficar vazio sem erro nenhum pro usuário.
-  const stream = client.messages.stream(
-    {
-      model: "claude-sonnet-5",
-      max_tokens: 10000,
-      system:
-        "Você é o Dr. Lex, especialista em Direito Previdenciário brasileiro, com foco em perícias médicas do INSS. Sua tarefa é analisar os documentos anexados (petição inicial, laudo/parecer administrativo do INSS, exames médicos) e gerar quesitos médicos complementares estratégicos para a perícia judicial — específicos ao caso concreto, não genéricos, explorando fragilidades do laudo administrativo e reforçando achados favoráveis ao segurado presentes nos exames.",
-      messages: [
-        {
-          role: "user",
-          content: [
-            ...blocks,
-            {
-              type: "text",
-              text: `Documentos anexados: ${nomesLista}
+  const stream = streamOpus(client, {
+    max_tokens: 10000,
+    system:
+      "Você é o Dr. Lex, especialista em Direito Previdenciário brasileiro, com foco em perícias médicas do INSS. Sua tarefa é analisar os documentos anexados (petição inicial, laudo/parecer administrativo do INSS, exames médicos) e gerar quesitos médicos complementares estratégicos para a perícia judicial — específicos ao caso concreto, não genéricos, explorando fragilidades do laudo administrativo e reforçando achados favoráveis ao segurado presentes nos exames.",
+    messages: [
+      {
+        role: "user",
+        content: [
+          ...blocks,
+          {
+            type: "text",
+            text: `Documentos anexados: ${nomesLista}
 ${contexto.clienteNome ? `Cliente: ${contexto.clienteNome}\n` : ""}${contexto.tipoAcao ? `Tipo de ação: ${contexto.tipoAcao}\n` : ""}
 Gere:
 1. Uma lista de 5 a 12 quesitos médicos complementares, específicos ao caso — cada um explorando algo concreto identificado nos documentos (um CID, uma limitação relatada, uma divergência entre o laudo do INSS e os exames, etc). Não repita quesitos genéricos de praxe que não usam nada do documento.
@@ -97,13 +95,11 @@ Retorne APENAS um JSON com a estrutura EXATA abaixo (nenhum texto fora do JSON, 
   "briefing_advogado": "texto",
   "resumo_cliente": "texto"
 }`,
-            },
-          ],
-        },
-      ],
-    },
-    temPdf ? { headers: { "anthropic-beta": "pdfs-2024-09-25" } } : undefined
-  );
+          },
+        ],
+      },
+    ],
+  });
   const res = await stream.finalMessage();
 
   // Nunca cair silenciosamente num "{}" quando a API não devolve bloco de
@@ -112,6 +108,7 @@ Retorne APENAS um JSON com a estrutura EXATA abaixo (nenhum texto fora do JSON, 
   // tudo vazio (0 quesitos, briefing vazio) sem nenhum erro visível pro
   // usuário. Melhor falhar alto, com o stop_reason no log, do que devolver
   // um resultado que parece ok mas não serve pra nada.
+  garantirSemRecusa(res);
   const fullText = extractText(res);
   if (!fullText.trim()) {
     console.error("[gerarQuesitosMedicos] resposta sem texto", {

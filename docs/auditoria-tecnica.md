@@ -45,7 +45,7 @@ Mais o bug de classificação B80/BPC descrito acima (não é bug do Citation Ga
 
 ## 1. Stack real
 
-Next.js 15/16 (App Router) + Neon Postgres (driver serverless `@neondatabase/serverless`, sem sessão persistente entre queries) + Vercel (deploy, Cron, Blob storage). IA: Anthropic Claude API direto via SDK (`@anthropic-ai/sdk`), **sem** wrapper central — 16 arquivos diferentes instanciam `new Anthropic(...)` cada um por conta própria. Modelos em uso: `claude-sonnet-5` (análise, diagnóstico, petição, quesitos, aprendizado) e `claude-haiku-4-5-20251001` (Íris, extração por documento, classificação de notícias — caminhos onde custo/latência importam mais que profundidade).
+Next.js 15/16 (App Router) + Neon Postgres (driver serverless `@neondatabase/serverless`, sem sessão persistente entre queries) + Vercel (deploy, Cron, Blob storage). IA: Anthropic Claude API direto via SDK (`@anthropic-ai/sdk`), **sem** wrapper central — 16 arquivos diferentes instanciam `new Anthropic(...)` cada um por conta própria. Modelos em uso: `claude-opus-5-6` (via `src/lib/ia-opus.ts`: análise, diagnóstico, petição, quesitos, aprendizado) e `claude-haiku-4-5-20251001` (Íris, extração por documento, classificação de notícias — caminhos onde custo/latência importam mais que profundidade).
 
 ## 2. Onde vive cada feature de IA
 

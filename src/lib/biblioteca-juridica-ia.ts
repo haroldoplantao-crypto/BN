@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { extractText } from "./anthropic-text";
+import { garantirSemRecusa, streamOpus } from "./ia-opus";
 import { extractPdfContent, extractPdfText } from "./pdf-extract";
 import type { BibliotecaCategoria } from "./biblioteca-juridica-db";
 
@@ -97,17 +98,17 @@ export async function classificarDocumentoBiblioteca(
         ];
 
   // Streaming + max_tokens generoso: mesma causa raiz já corrigida em
-  // gerarImpugnacaoLaudo/gerarQuesitosMedicos — claude-sonnet-5 usa
+  // gerarImpugnacaoLaudo/gerarQuesitosMedicos — o modelo usa
   // thinking automaticamente mesmo sem o parâmetro `thinking`, e com
   // max_tokens baixo o raciocínio sozinho consome o limite antes de gerar
   // o JSON.
-  const stream = client.messages.stream({
-    model: "claude-sonnet-5",
+  const stream = streamOpus(client, {
     max_tokens: 8000,
     messages: [{ role: "user", content }],
   });
   const res = await stream.finalMessage();
 
+  garantirSemRecusa(res);
   const fullText = extractText(res);
   if (!fullText.trim()) {
     console.error("[classificarDocumentoBiblioteca] resposta sem texto", {

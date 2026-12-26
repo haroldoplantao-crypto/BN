@@ -15,7 +15,7 @@ import { getEscritorioConfig } from "@/lib/escritorio-db";
 import { agentesEstaoAtivos } from "@/lib/config-agentes-db";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 export async function POST(req: Request) {
   const session = await getSession();

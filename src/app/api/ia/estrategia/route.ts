@@ -16,7 +16,7 @@ import { obterContextoCerebro } from "@/lib/cerebroJuridico";
 import { aplicarCamposClienteSeVazios } from "@/lib/cliente-documento-auto";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 export async function POST(req: Request) {
   const session = await getSession();

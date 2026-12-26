@@ -5,7 +5,7 @@ import sql from "@/lib/db";
 import { aprenderComResultado } from "@/lib/cerebroJuridico";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 function cronSecretConfere(recebido: string, esperado: string): boolean {
   try {
